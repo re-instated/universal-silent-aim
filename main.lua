@@ -68,8 +68,7 @@ local function isWallBlocked(targetPart, targetChar, origin)
     if not char or not targetPart or not targetChar then return false end
     local originPos = origin
     if typeof(originPos) ~= "Vector3" then
-        local h = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
-        originPos = h and h.Position or cam.CFrame.Position
+        originPos = cam.CFrame.Position
     end
     wallParams.FilterDescendantsInstances = {
         char, targetChar, cam,
@@ -80,6 +79,13 @@ local function isWallBlocked(targetPart, targetChar, origin)
     if dir.Magnitude < 1 then return false end
     local res = workspace:Raycast(originPos, dir, wallParams)
     if res and not res.Instance:IsDescendantOf(targetChar) then
+        local fallback = targetChar:FindFirstChild("HumanoidRootPart") or targetChar:FindFirstChild("UpperTorso") or targetChar:FindFirstChild("Torso")
+        if fallback and fallback ~= targetPart then
+            local dir2 = fallback.Position - originPos
+            local res2 = workspace:Raycast(originPos, dir2, wallParams)
+            if res2 and not res2.Instance:IsDescendantOf(targetChar) then return true end
+            return false
+        end
         return true
     end
     return false
@@ -142,10 +148,9 @@ end
 
 updateTarget()
 
--- hooks
 local hookName = "none"
 
--- 1. KAT
+-- 1. kat
 local ok, guiObj = pcall(function() return plr.PlayerGui.GameUI end)
 if ok and guiObj then
     local cm = guiObj:FindFirstChild("ClientMaster")
@@ -155,13 +160,8 @@ if ok and guiObj then
             local s, cf = pcall(require, cfScript)
             if s and type(cf) == "table" and type(cf.RayCast) == "function" then
                 local oldRayCast = cf.RayCast
-                local lastHook = 0
                 cf.RayCast = function(origin, targetPos, maxDist, params)
                     if not genv.usa_enabled or not currentAimPos then
-                        return oldRayCast(origin, targetPos, maxDist, params)
-                    end
-                    local now = os.clock()
-                    if now - lastHook < 0.02 then
                         return oldRayCast(origin, targetPos, maxDist, params)
                     end
                     local char = plr.Character
@@ -172,7 +172,6 @@ if ok and guiObj then
                         local camCF = cam.CFrame
                         local isCamRay = (origin - camCF.Position).Magnitude < 2 and dir.Magnitude > 0 and dir.Unit:Dot(camCF.LookVector) > 0.95
                         if nearSelf and not isCamRay then
-                            lastHook = now
                             return oldRayCast(origin, currentAimPos, maxDist, params)
                         end
                     end
@@ -184,7 +183,7 @@ if ok and guiObj then
     end
 end
 
--- 2. ZHD
+-- 2. zhd
 if hookName == "none" then
     local rs = game:GetService("ReplicatedStorage")
     local modules = rs:FindFirstChild("Modules")
@@ -193,19 +192,11 @@ if hookName == "none" then
         local s, handler = pcall(require, gunHandler)
         if s and type(handler) == "table" and type(handler.GetAim) == "function" then
             local oldGetAim = handler.GetAim
-            local lastHook = 0
             handler.GetAim = function(origin, ...)
                 if not genv.usa_enabled or not currentAimPos then
                     return oldGetAim(origin, ...)
                 end
-                local now = os.clock()
-                if now - lastHook < 0.02 then
-                    return oldGetAim(origin, ...)
-                end
-                local char = plr.Character
-                local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
-                if head and typeof(origin) == "Vector3" then
-                    lastHook = now
+                if typeof(origin) == "Vector3" then
                     return (currentAimPos - origin).Unit
                 end
                 return oldGetAim(origin, ...)
@@ -215,10 +206,9 @@ if hookName == "none" then
     end
 end
 
--- 3. engine fallback
+-- 3. engine fallback (includes camera-origin long shots)
 if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecallmethod and newcclosure then
     local oldNamecall
-    local lastHook = 0
     oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
         if not genv.usa_enabled or not currentAimPos or not isShooting() then
             return oldNamecall(self, ...)
@@ -232,26 +222,20 @@ if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecal
             return oldNamecall(self, ...)
         end
 
-        local now = os.clock()
-        if now - lastHook < 0.05 then
-            return oldNamecall(self, ...)
-        end
-
         local char = plr.Character
         local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
-        if not head then return oldNamecall(self, ...) end
 
         if method == "Raycast" then
             local origin = select(1, ...)
             local dir = select(2, ...)
-            if typeof(origin) == "Vector3" and typeof(dir) == "Vector3" then
-                local nearSelf = (origin - head.Position).Magnitude < 10
+            if typeof(origin) == "Vector3" and typeof(dir) == "Vector3" and dir.Magnitude > 0 then
                 local camCF = cam.CFrame
-                local nearCam = (origin - camCF.Position).Magnitude < 2
-                local isCamRay = nearCam and dir.Magnitude > 0 and dir.Unit:Dot(camCF.LookVector) > 0.95
-                local longShot = isCamRay and dir.Magnitude > 50
+                local nearCam = (origin - camCF.Position).Magnitude < 3
+                local nearSelf = head and (origin - head.Position).Magnitude < 10
+                local dot = dir.Unit:Dot(camCF.LookVector)
+                local isCamRay = nearCam and dot > 0.95
+                local longShot = nearCam and dir.Magnitude > 50
                 if (nearSelf and not isCamRay) or longShot then
-                    lastHook = now
                     local args = {...}
                     args[2] = (currentAimPos - origin).Unit * dir.Magnitude
                     return oldNamecall(self, unpack(args))
@@ -259,14 +243,14 @@ if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecal
             end
         elseif method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" then
             local ray = select(1, ...)
-            if typeof(ray) == "Ray" then
-                local nearSelf = (ray.Origin - head.Position).Magnitude < 10
+            if typeof(ray) == "Ray" and ray.Direction.Magnitude > 0 then
                 local camCF = cam.CFrame
-                local nearCam = (ray.Origin - camCF.Position).Magnitude < 2
-                local isCamRay = nearCam and ray.Direction.Magnitude > 0 and ray.Direction.Unit:Dot(camCF.LookVector) > 0.95
-                local longShot = isCamRay and ray.Direction.Magnitude > 50
+                local nearCam = (ray.Origin - camCF.Position).Magnitude < 3
+                local nearSelf = head and (ray.Origin - head.Position).Magnitude < 10
+                local dot = ray.Direction.Unit:Dot(camCF.LookVector)
+                local isCamRay = nearCam and dot > 0.95
+                local longShot = nearCam and ray.Direction.Magnitude > 50
                 if (nearSelf and not isCamRay) or longShot then
-                    lastHook = now
                     local args = {...}
                     args[1] = Ray.new(ray.Origin, currentAimPos - ray.Origin)
                     return oldNamecall(self, unpack(args))
