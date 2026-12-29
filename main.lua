@@ -11,6 +11,16 @@ local StarterGui = game:GetService("StarterGui")
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
 
+-- cache getgenv outside hooks so we dont call executor wrapper on every namecall
+local genv = getgenv()
+genv.usa_enabled = genv.usa_enabled or false
+genv.usa_part = genv.usa_part or "HumanoidRootPart"
+genv.usa_fov = genv.usa_fov or 300
+genv.usa_fov_toggle = genv.usa_fov_toggle or false
+genv.usa_wallcheck = (genv.usa_wallcheck == nil) and true or genv.usa_wallcheck
+genv.usa_trigger = genv.usa_trigger or false
+genv.usa_engine_hook = genv.usa_engine_hook or false
+
 local function notify(title, text, duration)
     pcall(function()
         StarterGui:SetCore("SendNotification", {
@@ -21,29 +31,21 @@ local function notify(title, text, duration)
     end)
 end
 
--- defaults
-getgenv().usa_enabled = getgenv().usa_enabled or false
-getgenv().usa_part = getgenv().usa_part or "HumanoidRootPart"
-getgenv().usa_fov = getgenv().usa_fov or 300
-getgenv().usa_fov_toggle = getgenv().usa_fov_toggle or false
-getgenv().usa_wallcheck = (getgenv().usa_wallcheck == nil) and true or getgenv().usa_wallcheck
-getgenv().usa_trigger = getgenv().usa_trigger or false
-
 local parts = {"Head", "Torso", "UpperTorso", "HumanoidRootPart"}
 
 local function nextPart()
-    local cur = getgenv().usa_part
+    local cur = genv.usa_part
     local idx = 1
     for i, v in ipairs(parts) do
         if v == cur then idx = i; break end
     end
     idx = idx % #parts + 1
-    getgenv().usa_part = parts[idx]
+    genv.usa_part = parts[idx]
 end
 
 local function getPart(char)
     if not char then return nil end
-    local wanted = getgenv().usa_part
+    local wanted = genv.usa_part
     local p = char:FindFirstChild(wanted)
     if p and p:IsA("BasePart") then return p end
     if wanted == "Head" then
@@ -62,7 +64,7 @@ wallParams.FilterType = Enum.RaycastFilterType.Exclude
 wallParams.IgnoreWater = true
 
 local function isWallBlocked(targetPart, targetChar, origin)
-    if not getgenv().usa_wallcheck then return false end
+    if not genv.usa_wallcheck then return false end
     local char = plr.Character
     if not char or not targetPart or not targetChar then return false end
     local originPos = origin
@@ -100,7 +102,7 @@ local function getTarget(forceRefresh, origin)
     lastCheck = now
 
     local mouse = UserInputService:GetMouseLocation()
-    local best, bestDist = nil, getgenv().usa_fov
+    local best, bestDist = nil, genv.usa_fov
     for _, player in ipairs(Players:GetPlayers()) do
         if player ~= plr and player.Character then
             local char = player.Character
@@ -126,7 +128,7 @@ local function getTarget(forceRefresh, origin)
     return best
 end
 
--- cached shooting state so hooks dont call UserInputService every time
+-- cached shooting state (no C calls inside hooks)
 local shootingHeld = false
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if not gameProcessed and input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -140,7 +142,7 @@ UserInputService.InputEnded:Connect(function(input)
 end)
 
 local function isShooting()
-    return shootingHeld or getgenv().usa_trigger
+    return shootingHeld or genv.usa_trigger
 end
 
 -- hook detection
@@ -158,7 +160,7 @@ if ok and guiObj then
                 local oldRayCast = cf.RayCast
                 local lastHook = 0
                 cf.RayCast = function(origin, targetPos, maxDist, params)
-                    if not getgenv().usa_enabled or not isShooting() then
+                    if not genv.usa_enabled or not isShooting() then
                         return oldRayCast(origin, targetPos, maxDist, params)
                     end
                     local now = os.clock()
@@ -177,7 +179,7 @@ if ok and guiObj then
                             local t = getTarget(false, origin)
                             if t then
                                 local aimPos = t.Position
-                                if getgenv().usa_part == "HumanoidRootPart" or getgenv().usa_part == "Torso" then
+                                if genv.usa_part == "HumanoidRootPart" or genv.usa_part == "Torso" then
                                     aimPos = aimPos - Vector3.new(0, 0.4, 0)
                                 end
                                 return oldRayCast(origin, aimPos, maxDist, params)
@@ -203,7 +205,7 @@ if hookName == "none" then
             local oldGetAim = handler.GetAim
             local lastHook = 0
             handler.GetAim = function(origin, ...)
-                if not getgenv().usa_enabled or not isShooting() then
+                if not genv.usa_enabled or not isShooting() then
                     return oldGetAim(origin, ...)
                 end
                 local now = os.clock()
@@ -217,7 +219,7 @@ if hookName == "none" then
                     local t = getTarget(false, origin)
                     if t then
                         local aimPos = t.Position
-                        if getgenv().usa_part == "HumanoidRootPart" or getgenv().usa_part == "Torso" then
+                        if genv.usa_part == "HumanoidRootPart" or genv.usa_part == "Torso" then
                             aimPos = aimPos - Vector3.new(0, 0.4, 0)
                         end
                         return (aimPos - origin).Unit
@@ -231,12 +233,12 @@ if hookName == "none" then
 end
 
 -- 3. engine raycast fallback
-if hookName == "none" and hookmetamethod and getnamecallmethod and newcclosure then
+-- only installed if user enables it via console/var, off by default because __namecall can break cameras
+if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecallmethod and newcclosure then
     local oldNamecall
     local lastHook = 0
     oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        -- cheap early return before any C calls
-        if not getgenv().usa_enabled then return oldNamecall(self, ...) end
+        if not genv.usa_enabled then return oldNamecall(self, ...) end
         if not isShooting() then return oldNamecall(self, ...) end
 
         local method = getnamecallmethod()
@@ -300,7 +302,7 @@ end
 notify("Universal Silent Aim", "Loaded! Hook: " .. hookName .. "\nSilent Aim / FOV / Triggerbot are OFF by default.", 6)
 print("[USA] loaded - hook:", hookName)
 
--- fov circle + tracer
+-- fov + tracer
 local hasDrawing = pcall(function() local x = Drawing.new("Circle"); x:Remove() end)
 local fovCircle, tracerLine
 if hasDrawing then
@@ -365,58 +367,58 @@ end
 
 local aimBtn = makeBtn(52, "Silent Aim: OFF", Color3.fromRGB(180, 50, 50))
 aimBtn.MouseButton1Click:Connect(function()
-    getgenv().usa_enabled = not getgenv().usa_enabled
-    aimBtn.Text = "Silent Aim: " .. (getgenv().usa_enabled and "ON" or "OFF")
-    aimBtn.BackgroundColor3 = getgenv().usa_enabled and Color3.fromRGB(50, 180, 50) or Color3.fromRGB(180, 50, 50)
+    genv.usa_enabled = not genv.usa_enabled
+    aimBtn.Text = "Silent Aim: " .. (genv.usa_enabled and "ON" or "OFF")
+    aimBtn.BackgroundColor3 = genv.usa_enabled and Color3.fromRGB(50, 180, 50) or Color3.fromRGB(180, 50, 50)
 end)
 
-local partBtn = makeBtn(88, "Part: " .. getgenv().usa_part)
+local partBtn = makeBtn(88, "Part: " .. genv.usa_part)
 partBtn.MouseButton1Click:Connect(function()
     nextPart()
-    partBtn.Text = "Part: " .. getgenv().usa_part
+    partBtn.Text = "Part: " .. genv.usa_part
     cachedTarget = nil
     lastCheck = 0
 end)
 
 local fovBtn = makeBtn(124, "FOV: OFF", Color3.fromRGB(180, 50, 50))
 fovBtn.MouseButton1Click:Connect(function()
-    getgenv().usa_fov_toggle = not getgenv().usa_fov_toggle
-    fovBtn.Text = "FOV: " .. (getgenv().usa_fov_toggle and "ON" or "OFF")
-    fovBtn.BackgroundColor3 = getgenv().usa_fov_toggle and Color3.fromRGB(50, 180, 50) or Color3.fromRGB(180, 50, 50)
+    genv.usa_fov_toggle = not genv.usa_fov_toggle
+    fovBtn.Text = "FOV: " .. (genv.usa_fov_toggle and "ON" or "OFF")
+    fovBtn.BackgroundColor3 = genv.usa_fov_toggle and Color3.fromRGB(50, 180, 50) or Color3.fromRGB(180, 50, 50)
 end)
 
-local wallBtn = makeBtn(160, "Wall Check: " .. (getgenv().usa_wallcheck and "ON" or "OFF"),
-    getgenv().usa_wallcheck and Color3.fromRGB(50, 180, 50) or Color3.fromRGB(180, 50, 50))
+local wallBtn = makeBtn(160, "Wall Check: " .. (genv.usa_wallcheck and "ON" or "OFF"),
+    genv.usa_wallcheck and Color3.fromRGB(50, 180, 50) or Color3.fromRGB(180, 50, 50))
 wallBtn.MouseButton1Click:Connect(function()
-    getgenv().usa_wallcheck = not getgenv().usa_wallcheck
-    wallBtn.Text = "Wall Check: " .. (getgenv().usa_wallcheck and "ON" or "OFF")
-    wallBtn.BackgroundColor3 = getgenv().usa_wallcheck and Color3.fromRGB(50, 180, 50) or Color3.fromRGB(180, 50, 50)
+    genv.usa_wallcheck = not genv.usa_wallcheck
+    wallBtn.Text = "Wall Check: " .. (genv.usa_wallcheck and "ON" or "OFF")
+    wallBtn.BackgroundColor3 = genv.usa_wallcheck and Color3.fromRGB(50, 180, 50) or Color3.fromRGB(180, 50, 50)
     cachedTarget = nil
     lastCheck = 0
 end)
 
 local trigBtn = makeBtn(196, "Triggerbot: OFF", Color3.fromRGB(180, 50, 50))
 trigBtn.MouseButton1Click:Connect(function()
-    getgenv().usa_trigger = not getgenv().usa_trigger
-    trigBtn.Text = "Triggerbot: " .. (getgenv().usa_trigger and "ON" or "OFF")
-    trigBtn.BackgroundColor3 = getgenv().usa_trigger and Color3.fromRGB(50, 180, 50) or Color3.fromRGB(180, 50, 50)
+    genv.usa_trigger = not genv.usa_trigger
+    trigBtn.Text = "Triggerbot: " .. (genv.usa_trigger and "ON" or "OFF")
+    trigBtn.BackgroundColor3 = genv.usa_trigger and Color3.fromRGB(50, 180, 50) or Color3.fromRGB(180, 50, 50)
 end)
 
 local sizeBox = Instance.new("TextBox")
 sizeBox.Size = UDim2.new(0.9, 0, 0, 34)
 sizeBox.Position = UDim2.new(0.05, 0, 0, 232)
 sizeBox.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-sizeBox.Text = "FOV: " .. tostring(getgenv().usa_fov)
+sizeBox.Text = "FOV: " .. tostring(genv.usa_fov)
 sizeBox.TextColor3 = Color3.new(1, 1, 1)
 sizeBox.TextScaled = true
 sizeBox.Parent = frame
 sizeBox.FocusLost:Connect(function()
     local n = tonumber(sizeBox.Text:match("%d+"))
     if n and n >= 20 then
-        getgenv().usa_fov = n
+        genv.usa_fov = n
         sizeBox.Text = "FOV: " .. n
     else
-        sizeBox.Text = "FOV: " .. tostring(getgenv().usa_fov)
+        sizeBox.Text = "FOV: " .. tostring(genv.usa_fov)
     end
 end)
 
@@ -449,7 +451,7 @@ local function isMouseOverGui()
     return false
 end
 
--- triggerbot loop
+-- triggerbot
 local fireAcc = 0
 RunService.RenderStepped:Connect(function(dt)
     fireAcc = fireAcc + dt
@@ -463,7 +465,7 @@ RunService.RenderStepped:Connect(function(dt)
         status.Text = "Target: none"
     end
 
-    if getgenv().usa_trigger and t then
+    if genv.usa_trigger and t then
         if isMouseOverGui() then
             status.Text = status.Text .. " | GUI"
             return
@@ -488,7 +490,7 @@ RunService.RenderStepped:Connect(function(dt)
     end
 end)
 
--- draw fov + tracer
+-- draw
 local renderAcc = 0
 RunService.RenderStepped:Connect(function(dt)
     renderAcc = renderAcc + dt
@@ -497,9 +499,9 @@ RunService.RenderStepped:Connect(function(dt)
 
     local mouse = UserInputService:GetMouseLocation()
     if fovCircle then
-        fovCircle.Visible = getgenv().usa_fov_toggle
+        fovCircle.Visible = genv.usa_fov_toggle
         fovCircle.Position = mouse
-        fovCircle.Radius = getgenv().usa_fov
+        fovCircle.Radius = genv.usa_fov
     end
 
     if tracerLine then
@@ -510,7 +512,7 @@ RunService.RenderStepped:Connect(function(dt)
                 tracerLine.From = mouse
                 tracerLine.To = Vector2.new(pos.X, pos.Y)
                 tracerLine.Visible = true
-                tracerLine.Color = (t.Name == getgenv().usa_part) and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 255, 0)
+                tracerLine.Color = (t.Name == genv.usa_part) and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 255, 0)
                 if fovCircle then fovCircle.Color = Color3.fromRGB(0, 255, 0) end
             else
                 tracerLine.Visible = false
