@@ -126,10 +126,21 @@ local function getTarget(forceRefresh, origin)
     return best
 end
 
--- check if we're actually shooting (clicking or triggerbot active)
+-- cached shooting state so hooks dont call UserInputService every time
+local shootingHeld = false
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if not gameProcessed and input.UserInputType == Enum.UserInputType.MouseButton1 then
+        shootingHeld = true
+    end
+end)
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        shootingHeld = false
+    end
+end)
+
 local function isShooting()
-    if getgenv().usa_trigger then return true end
-    return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+    return shootingHeld or getgenv().usa_trigger
 end
 
 -- hook detection
@@ -224,9 +235,11 @@ if hookName == "none" and hookmetamethod and getnamecallmethod and newcclosure t
     local oldNamecall
     local lastHook = 0
     oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        if not getgenv().usa_enabled or not isShooting() then return oldNamecall(self, ...) end
-        local method = getnamecallmethod()
+        -- cheap early return before any C calls
+        if not getgenv().usa_enabled then return oldNamecall(self, ...) end
+        if not isShooting() then return oldNamecall(self, ...) end
 
+        local method = getnamecallmethod()
         if method == "FireServer" or method == "InvokeServer" then
             return oldNamecall(self, ...)
         end
