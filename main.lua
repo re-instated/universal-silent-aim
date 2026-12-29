@@ -62,7 +62,6 @@ local wallParams = RaycastParams.new()
 wallParams.FilterType = Enum.RaycastFilterType.Exclude
 wallParams.IgnoreWater = true
 
--- strict wall check: only selected part, no fallback
 local function isWallBlocked(targetPart, targetChar, origin)
     if not genv.usa_wallcheck then return false end
     local char = plr.Character
@@ -113,27 +112,22 @@ local function computeTarget()
     return best
 end
 
--- cached target + aim position with offset applied
+-- cached target + exact aim position (no offset now)
 local currentTarget = nil
 local currentAimPos = nil
 
 local function updateTarget()
     currentTarget = computeTarget()
     if currentTarget then
-        local pos = currentTarget.Position
-        if genv.usa_part == "HumanoidRootPart" or genv.usa_part == "Torso" then
-            pos = pos - Vector3.new(0, 0.4, 0)
-        end
-        currentAimPos = pos
+        currentAimPos = currentTarget.Position
     else
         currentAimPos = nil
     end
 end
 
--- shooting state boolean
 local shootingHeld = false
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if not gameProcessed and input.UserInputType == Enum.UserInputType.MouseButton1 then
+UserInputService.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
         shootingHeld = true
     end
 end)
@@ -147,13 +141,12 @@ local function isShooting()
     return shootingHeld or genv.usa_trigger
 end
 
--- prewarm target once before hooks
 updateTarget()
 
--- hook detection
+-- hooks
 local hookName = "none"
 
--- 1. kat style
+-- 1. kat
 local ok, guiObj = pcall(function() return plr.PlayerGui.GameUI end)
 if ok and guiObj then
     local cm = guiObj:FindFirstChild("ClientMaster")
@@ -192,7 +185,7 @@ if ok and guiObj then
     end
 end
 
--- 2. zhd style
+-- 2. zhd
 if hookName == "none" then
     local rs = game:GetService("ReplicatedStorage")
     local modules = rs:FindFirstChild("Modules")
@@ -223,7 +216,7 @@ if hookName == "none" then
     end
 end
 
--- 3. engine fallback
+-- 3. engine
 if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecallmethod and newcclosure then
     local oldNamecall
     local lastHook = 0
@@ -359,9 +352,7 @@ aimBtn.MouseButton1Click:Connect(function()
     genv.usa_enabled = not genv.usa_enabled
     aimBtn.Text = "Silent Aim: " .. (genv.usa_enabled and "ON" or "OFF")
     aimBtn.BackgroundColor3 = genv.usa_enabled and Color3.fromRGB(50, 180, 50) or Color3.fromRGB(180, 50, 50)
-    if genv.usa_enabled then
-        updateTarget()
-    end
+    if genv.usa_enabled then updateTarget() end
 end)
 
 local partBtn = makeBtn(88, "Part: " .. genv.usa_part)
@@ -442,11 +433,11 @@ local function isMouseOverGui()
     return false
 end
 
--- background target refresh
+-- refresh target at 50hz
 local targetAcc = 0
 RunService.RenderStepped:Connect(function(dt)
     targetAcc = targetAcc + dt
-    if targetAcc < 0.05 then return end
+    if targetAcc < 0.02 then return end
     targetAcc = 0
     updateTarget()
 
