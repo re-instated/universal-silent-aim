@@ -19,6 +19,7 @@ genv.usa_fov_toggle = genv.usa_fov_toggle or false
 genv.usa_wallcheck = (genv.usa_wallcheck == nil) and true or genv.usa_wallcheck
 genv.usa_trigger = genv.usa_trigger or false
 genv.usa_engine_hook = (genv.usa_engine_hook == nil) and true or genv.usa_engine_hook
+genv.usa_force_engine = genv.usa_force_engine or false
 
 local function notify(title, text, duration)
     pcall(function()
@@ -206,7 +207,7 @@ if hookName == "none" then
     end
 end
 
--- 3. engine fallback (includes camera-origin long shots)
+-- 3. engine fallback
 if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecallmethod and newcclosure then
     local oldNamecall
     oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
@@ -222,6 +223,7 @@ if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecal
             return oldNamecall(self, ...)
         end
 
+        local force = genv.usa_force_engine
         local char = plr.Character
         local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
 
@@ -231,11 +233,11 @@ if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecal
             if typeof(origin) == "Vector3" and typeof(dir) == "Vector3" and dir.Magnitude > 0 then
                 local camCF = cam.CFrame
                 local nearCam = (origin - camCF.Position).Magnitude < 3
-                local nearSelf = head and (origin - head.Position).Magnitude < 10
+                local nearSelf = head and (origin - head.Position).Magnitude < 30
                 local dot = dir.Unit:Dot(camCF.LookVector)
                 local isCamRay = nearCam and dot > 0.95
-                local longShot = nearCam and dir.Magnitude > 50
-                if (nearSelf and not isCamRay) or longShot then
+                local longShot = dir.Magnitude > 15
+                if force or (nearSelf and not isCamRay) or longShot then
                     local args = {...}
                     args[2] = (currentAimPos - origin).Unit * dir.Magnitude
                     return oldNamecall(self, unpack(args))
@@ -246,11 +248,11 @@ if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecal
             if typeof(ray) == "Ray" and ray.Direction.Magnitude > 0 then
                 local camCF = cam.CFrame
                 local nearCam = (ray.Origin - camCF.Position).Magnitude < 3
-                local nearSelf = head and (ray.Origin - head.Position).Magnitude < 10
+                local nearSelf = head and (ray.Origin - head.Position).Magnitude < 30
                 local dot = ray.Direction.Unit:Dot(camCF.LookVector)
                 local isCamRay = nearCam and dot > 0.95
-                local longShot = nearCam and ray.Direction.Magnitude > 50
-                if (nearSelf and not isCamRay) or longShot then
+                local longShot = ray.Direction.Magnitude > 15
+                if force or (nearSelf and not isCamRay) or longShot then
                     local args = {...}
                     args[1] = Ray.new(ray.Origin, currentAimPos - ray.Origin)
                     return oldNamecall(self, unpack(args))
