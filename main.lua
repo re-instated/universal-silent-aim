@@ -41,7 +41,6 @@ local function nextPart()
     getgenv().usa_part = parts[idx]
 end
 
--- get part we want to hit, fallback if rig doesnt have it
 local function getPart(char)
     if not char then return nil end
     local wanted = getgenv().usa_part
@@ -62,7 +61,6 @@ local wallParams = RaycastParams.new()
 wallParams.FilterType = Enum.RaycastFilterType.Exclude
 wallParams.IgnoreWater = true
 
--- check if the part is behind a wall. if so try torso too
 local function isWallBlocked(targetPart, targetChar, origin)
     if not getgenv().usa_wallcheck then return false end
     local char = plr.Character
@@ -96,7 +94,6 @@ end
 local cachedTarget = nil
 local lastCheck = 0
 
--- find nearest player to mouse inside fov (cached, 50ms)
 local function getTarget(forceRefresh, origin)
     local now = os.clock()
     if not forceRefresh and (now - lastCheck < 0.05) then return cachedTarget end
@@ -129,10 +126,16 @@ local function getTarget(forceRefresh, origin)
     return best
 end
 
--- hook detection first so we can exit if nothing works
+-- check if we're actually shooting (clicking or triggerbot active)
+local function isShooting()
+    if getgenv().usa_trigger then return true end
+    return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+end
+
+-- hook detection
 local hookName = "none"
 
--- 1. commonfunctions.raycast
+-- 1. kat style
 local ok, guiObj = pcall(function() return plr.PlayerGui.GameUI end)
 if ok and guiObj then
     local cm = guiObj:FindFirstChild("ClientMaster")
@@ -142,24 +145,31 @@ if ok and guiObj then
             local s, cf = pcall(require, cfScript)
             if s and type(cf) == "table" and type(cf.RayCast) == "function" then
                 local oldRayCast = cf.RayCast
+                local lastHook = 0
                 cf.RayCast = function(origin, targetPos, maxDist, params)
-                    if getgenv().usa_enabled then
-                        local char = plr.Character
-                        local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
-                        if head and typeof(origin) == "Vector3" and typeof(targetPos) == "Vector3" then
-                            local nearSelf = (origin - head.Position).Magnitude < 10
-                            local dir = targetPos - origin
-                            local camCF = cam.CFrame
-                            local isCamRay = (origin - camCF.Position).Magnitude < 2 and dir.Magnitude > 0 and dir.Unit:Dot(camCF.LookVector) > 0.95
-                            if nearSelf and not isCamRay then
-                                local t = getTarget(false, origin)
-                                if t then
-                                    local aimPos = t.Position
-                                    if getgenv().usa_part == "HumanoidRootPart" or getgenv().usa_part == "Torso" then
-                                        aimPos = aimPos - Vector3.new(0, 0.4, 0)
-                                    end
-                                    return oldRayCast(origin, aimPos, maxDist, params)
+                    if not getgenv().usa_enabled or not isShooting() then
+                        return oldRayCast(origin, targetPos, maxDist, params)
+                    end
+                    local now = os.clock()
+                    if now - lastHook < 0.05 then
+                        return oldRayCast(origin, targetPos, maxDist, params)
+                    end
+                    local char = plr.Character
+                    local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
+                    if head and typeof(origin) == "Vector3" and typeof(targetPos) == "Vector3" then
+                        local nearSelf = (origin - head.Position).Magnitude < 10
+                        local dir = targetPos - origin
+                        local camCF = cam.CFrame
+                        local isCamRay = (origin - camCF.Position).Magnitude < 2 and dir.Magnitude > 0 and dir.Unit:Dot(camCF.LookVector) > 0.95
+                        if nearSelf and not isCamRay then
+                            lastHook = now
+                            local t = getTarget(false, origin)
+                            if t then
+                                local aimPos = t.Position
+                                if getgenv().usa_part == "HumanoidRootPart" or getgenv().usa_part == "Torso" then
+                                    aimPos = aimPos - Vector3.new(0, 0.4, 0)
                                 end
+                                return oldRayCast(origin, aimPos, maxDist, params)
                             end
                         end
                     end
@@ -171,7 +181,7 @@ if ok and guiObj then
     end
 end
 
--- 2. gunhandler
+-- 2. zhd style
 if hookName == "none" then
     local rs = game:GetService("ReplicatedStorage")
     local modules = rs:FindFirstChild("Modules")
@@ -180,19 +190,26 @@ if hookName == "none" then
         local s, handler = pcall(require, gunHandler)
         if s and type(handler) == "table" and type(handler.GetAim) == "function" then
             local oldGetAim = handler.GetAim
+            local lastHook = 0
             handler.GetAim = function(origin, ...)
-                if getgenv().usa_enabled then
-                    local char = plr.Character
-                    local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
-                    if head and typeof(origin) == "Vector3" then
-                        local t = getTarget(false, origin)
-                        if t then
-                            local aimPos = t.Position
-                            if getgenv().usa_part == "HumanoidRootPart" or getgenv().usa_part == "Torso" then
-                                aimPos = aimPos - Vector3.new(0, 0.4, 0)
-                            end
-                            return (aimPos - origin).Unit
+                if not getgenv().usa_enabled or not isShooting() then
+                    return oldGetAim(origin, ...)
+                end
+                local now = os.clock()
+                if now - lastHook < 0.05 then
+                    return oldGetAim(origin, ...)
+                end
+                local char = plr.Character
+                local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
+                if head and typeof(origin) == "Vector3" then
+                    lastHook = now
+                    local t = getTarget(false, origin)
+                    if t then
+                        local aimPos = t.Position
+                        if getgenv().usa_part == "HumanoidRootPart" or getgenv().usa_part == "Torso" then
+                            aimPos = aimPos - Vector3.new(0, 0.4, 0)
                         end
+                        return (aimPos - origin).Unit
                     end
                 end
                 return oldGetAim(origin, ...)
@@ -202,14 +219,20 @@ if hookName == "none" then
     end
 end
 
--- 3. generic raycast fallback
+-- 3. engine raycast fallback
 if hookName == "none" and hookmetamethod and getnamecallmethod and newcclosure then
     local oldNamecall
+    local lastHook = 0
     oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        if not getgenv().usa_enabled then return oldNamecall(self, ...) end
+        if not getgenv().usa_enabled or not isShooting() then return oldNamecall(self, ...) end
         local method = getnamecallmethod()
 
         if method == "FireServer" or method == "InvokeServer" then
+            return oldNamecall(self, ...)
+        end
+
+        local now = os.clock()
+        if now - lastHook < 0.05 then
             return oldNamecall(self, ...)
         end
 
@@ -225,6 +248,7 @@ if hookName == "none" and hookmetamethod and getnamecallmethod and newcclosure t
                 local camCF = cam.CFrame
                 local isCamRay = (origin - camCF.Position).Magnitude < 2 and dir.Magnitude > 0 and dir.Unit:Dot(camCF.LookVector) > 0.95
                 if nearSelf and not isCamRay then
+                    lastHook = now
                     local t = getTarget(false, origin)
                     if t then
                         args[2] = (t.Position - origin).Unit * dir.Magnitude
@@ -240,6 +264,7 @@ if hookName == "none" and hookmetamethod and getnamecallmethod and newcclosure t
                 local camCF = cam.CFrame
                 local isCamRay = (ray.Origin - camCF.Position).Magnitude < 2 and ray.Direction.Magnitude > 0 and ray.Direction.Unit:Dot(camCF.LookVector) > 0.95
                 if nearSelf and not isCamRay then
+                    lastHook = now
                     local t = getTarget(false, ray.Origin)
                     if t then
                         args[1] = Ray.new(ray.Origin, t.Position - ray.Origin)
@@ -392,7 +417,6 @@ verLabel.TextScaled = false
 verLabel.TextSize = 11
 verLabel.Parent = frame
 
--- dont click if mouse is on a button or textbox
 local function isMouseOverGui()
     if UserInputService:GetFocusedTextBox() then return true end
     local mouse = UserInputService:GetMouseLocation()
@@ -455,7 +479,7 @@ end)
 local renderAcc = 0
 RunService.RenderStepped:Connect(function(dt)
     renderAcc = renderAcc + dt
-    if renderAcc < 0.02 then return end
+    if renderAcc < 0.03 then return end
     renderAcc = 0
 
     local mouse = UserInputService:GetMouseLocation()
@@ -466,7 +490,7 @@ RunService.RenderStepped:Connect(function(dt)
     end
 
     if tracerLine then
-        local t = getTarget(true)
+        local t = getTarget(false)
         if t then
             local pos, onScreen = cam:WorldToViewportPoint(t.Position)
             if onScreen then
