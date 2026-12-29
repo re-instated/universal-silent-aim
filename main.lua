@@ -96,10 +96,10 @@ end
 local cachedTarget = nil
 local lastCheck = 0
 
--- find nearest player to mouse inside fov
+-- find nearest player to mouse inside fov (cached, 50ms)
 local function getTarget(forceRefresh, origin)
     local now = os.clock()
-    if not forceRefresh and (now - lastCheck < 0.02) then return cachedTarget end
+    if not forceRefresh and (now - lastCheck < 0.05) then return cachedTarget end
     lastCheck = now
 
     local mouse = UserInputService:GetMouseLocation()
@@ -129,10 +129,10 @@ local function getTarget(forceRefresh, origin)
     return best
 end
 
--- hook detection first so we can exit out if nothing works
+-- hook detection first so we can exit if nothing works
 local hookName = "none"
 
--- 1. raycast check
+-- 1. commonfunctions.raycast
 local ok, guiObj = pcall(function() return plr.PlayerGui.GameUI end)
 if ok and guiObj then
     local cm = guiObj:FindFirstChild("ClientMaster")
@@ -152,7 +152,7 @@ if ok and guiObj then
                             local camCF = cam.CFrame
                             local isCamRay = (origin - camCF.Position).Magnitude < 2 and dir.Magnitude > 0 and dir.Unit:Dot(camCF.LookVector) > 0.95
                             if nearSelf and not isCamRay then
-                                local t = getTarget(true, origin)
+                                local t = getTarget(false, origin)
                                 if t then
                                     local aimPos = t.Position
                                     if getgenv().usa_part == "HumanoidRootPart" or getgenv().usa_part == "Torso" then
@@ -171,7 +171,7 @@ if ok and guiObj then
     end
 end
 
--- 2. gunhandler check
+-- 2. gunhandler
 if hookName == "none" then
     local rs = game:GetService("ReplicatedStorage")
     local modules = rs:FindFirstChild("Modules")
@@ -185,7 +185,7 @@ if hookName == "none" then
                     local char = plr.Character
                     local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
                     if head and typeof(origin) == "Vector3" then
-                        local t = getTarget(true, origin)
+                        local t = getTarget(false, origin)
                         if t then
                             local aimPos = t.Position
                             if getgenv().usa_part == "HumanoidRootPart" or getgenv().usa_part == "Torso" then
@@ -203,7 +203,6 @@ if hookName == "none" then
 end
 
 -- 3. generic raycast fallback
--- dont touch FireServer/InvokeServer or if a games with adonis will kick
 if hookName == "none" and hookmetamethod and getnamecallmethod and newcclosure then
     local oldNamecall
     oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
@@ -226,7 +225,7 @@ if hookName == "none" and hookmetamethod and getnamecallmethod and newcclosure t
                 local camCF = cam.CFrame
                 local isCamRay = (origin - camCF.Position).Magnitude < 2 and dir.Magnitude > 0 and dir.Unit:Dot(camCF.LookVector) > 0.95
                 if nearSelf and not isCamRay then
-                    local t = getTarget(true, origin)
+                    local t = getTarget(false, origin)
                     if t then
                         args[2] = (t.Position - origin).Unit * dir.Magnitude
                         return oldNamecall(self, unpack(args))
@@ -241,7 +240,7 @@ if hookName == "none" and hookmetamethod and getnamecallmethod and newcclosure t
                 local camCF = cam.CFrame
                 local isCamRay = (ray.Origin - camCF.Position).Magnitude < 2 and ray.Direction.Magnitude > 0 and ray.Direction.Unit:Dot(camCF.LookVector) > 0.95
                 if nearSelf and not isCamRay then
-                    local t = getTarget(true, ray.Origin)
+                    local t = getTarget(false, ray.Origin)
                     if t then
                         args[1] = Ray.new(ray.Origin, t.Position - ray.Origin)
                         return oldNamecall(self, unpack(args))
