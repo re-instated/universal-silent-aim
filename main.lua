@@ -11,7 +11,7 @@ local StarterGui = game:GetService("StarterGui")
 local plr = Players.LocalPlayer
 local cam = workspace.CurrentCamera
 
--- cache getgenv outside hooks so we dont call executor wrapper on every namecall
+-- cache getgenv once so hooks dont call executor wrapper every time
 local genv = getgenv()
 genv.usa_enabled = genv.usa_enabled or false
 genv.usa_part = genv.usa_part or "HumanoidRootPart"
@@ -19,7 +19,8 @@ genv.usa_fov = genv.usa_fov or 300
 genv.usa_fov_toggle = genv.usa_fov_toggle or false
 genv.usa_wallcheck = (genv.usa_wallcheck == nil) and true or genv.usa_wallcheck
 genv.usa_trigger = genv.usa_trigger or false
-genv.usa_engine_hook = genv.usa_engine_hook or false
+-- engine fallback on by default now
+genv.usa_engine_hook = (genv.usa_engine_hook == nil) and true or genv.usa_engine_hook
 
 local function notify(title, text, duration)
     pcall(function()
@@ -128,7 +129,7 @@ local function getTarget(forceRefresh, origin)
     return best
 end
 
--- cached shooting state (no C calls inside hooks)
+-- cached shooting state
 local shootingHeld = false
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if not gameProcessed and input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -233,7 +234,6 @@ if hookName == "none" then
 end
 
 -- 3. engine raycast fallback
--- only installed if user enables it via console/var, off by default because __namecall can break cameras
 if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecallmethod and newcclosure then
     local oldNamecall
     local lastHook = 0
