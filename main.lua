@@ -63,14 +63,12 @@ local wallParams = RaycastParams.new()
 wallParams.FilterType = Enum.RaycastFilterType.Exclude
 wallParams.IgnoreWater = true
 
+-- lenient wall check: if selected part blocked, check torso/hrp before blocking
 local function isWallBlocked(targetPart, targetChar, origin)
     if not genv.usa_wallcheck then return false end
     local char = plr.Character
     if not char or not targetPart or not targetChar then return false end
-    local originPos = origin
-    if typeof(originPos) ~= "Vector3" then
-        originPos = cam.CFrame.Position
-    end
+    local originPos = origin or cam.CFrame.Position
     wallParams.FilterDescendantsInstances = {
         char, targetChar, cam,
         workspace:FindFirstChild("WorldIgnore"),
@@ -210,6 +208,7 @@ end
 -- 3. engine fallback
 if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecallmethod and newcclosure then
     local oldNamecall
+    local lastHook = 0
     oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
         if not genv.usa_enabled or not currentAimPos or not isShooting() then
             return oldNamecall(self, ...)
@@ -220,6 +219,11 @@ if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecal
 
         local method = getnamecallmethod()
         if method == "FireServer" or method == "InvokeServer" then
+            return oldNamecall(self, ...)
+        end
+
+        local now = os.clock()
+        if now - lastHook < 0.05 then
             return oldNamecall(self, ...)
         end
 
@@ -234,10 +238,10 @@ if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecal
                 local camCF = cam.CFrame
                 local nearCam = (origin - camCF.Position).Magnitude < 3
                 local nearSelf = head and (origin - head.Position).Magnitude < 30
-                local dot = dir.Unit:Dot(camCF.LookVector)
-                local isCamRay = nearCam and dot > 0.95
+                local isCamRay = nearCam and dir.Unit:Dot(camCF.LookVector) > 0.95
                 local longShot = dir.Magnitude > 15
                 if force or (nearSelf and not isCamRay) or longShot then
+                    lastHook = now
                     local args = {...}
                     args[2] = (currentAimPos - origin).Unit * dir.Magnitude
                     return oldNamecall(self, unpack(args))
@@ -249,10 +253,10 @@ if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecal
                 local camCF = cam.CFrame
                 local nearCam = (ray.Origin - camCF.Position).Magnitude < 3
                 local nearSelf = head and (ray.Origin - head.Position).Magnitude < 30
-                local dot = ray.Direction.Unit:Dot(camCF.LookVector)
-                local isCamRay = nearCam and dot > 0.95
+                local isCamRay = nearCam and ray.Direction.Unit:Dot(camCF.LookVector) > 0.95
                 local longShot = ray.Direction.Magnitude > 15
                 if force or (nearSelf and not isCamRay) or longShot then
+                    lastHook = now
                     local args = {...}
                     args[1] = Ray.new(ray.Origin, currentAimPos - ray.Origin)
                     return oldNamecall(self, unpack(args))
@@ -273,6 +277,7 @@ end
 notify("Universal Silent Aim", "Loaded! Hook: " .. hookName .. "\nSilent Aim / FOV / Triggerbot are OFF by default.", 6)
 print("[USA] loaded - hook:", hookName)
 
+-- fov + tracer
 local hasDrawing = pcall(function() local x = Drawing.new("Circle"); x:Remove() end)
 local fovCircle, tracerLine
 if hasDrawing then
@@ -421,6 +426,7 @@ local function isMouseOverGui()
     return false
 end
 
+-- background target refresh
 local targetAcc = 0
 RunService.RenderStepped:Connect(function(dt)
     targetAcc = targetAcc + dt
@@ -436,6 +442,7 @@ RunService.RenderStepped:Connect(function(dt)
     end
 end)
 
+-- triggerbot
 local fireAcc = 0
 RunService.RenderStepped:Connect(function(dt)
     fireAcc = fireAcc + dt
@@ -468,6 +475,7 @@ RunService.RenderStepped:Connect(function(dt)
     end
 end)
 
+-- draw
 local renderAcc = 0
 RunService.RenderStepped:Connect(function(dt)
     renderAcc = renderAcc + dt
