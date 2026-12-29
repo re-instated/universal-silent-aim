@@ -112,7 +112,6 @@ local function computeTarget()
     return best
 end
 
--- cached target + exact aim position (no offset now)
 local currentTarget = nil
 local currentAimPos = nil
 
@@ -146,7 +145,7 @@ updateTarget()
 -- hooks
 local hookName = "none"
 
--- 1. kat
+-- 1. KAT
 local ok, guiObj = pcall(function() return plr.PlayerGui.GameUI end)
 if ok and guiObj then
     local cm = guiObj:FindFirstChild("ClientMaster")
@@ -158,11 +157,11 @@ if ok and guiObj then
                 local oldRayCast = cf.RayCast
                 local lastHook = 0
                 cf.RayCast = function(origin, targetPos, maxDist, params)
-                    if not genv.usa_enabled or not isShooting() or not currentAimPos then
+                    if not genv.usa_enabled or not currentAimPos then
                         return oldRayCast(origin, targetPos, maxDist, params)
                     end
                     local now = os.clock()
-                    if now - lastHook < 0.05 then
+                    if now - lastHook < 0.02 then
                         return oldRayCast(origin, targetPos, maxDist, params)
                     end
                     local char = plr.Character
@@ -185,7 +184,7 @@ if ok and guiObj then
     end
 end
 
--- 2. zhd
+-- 2. ZHD
 if hookName == "none" then
     local rs = game:GetService("ReplicatedStorage")
     local modules = rs:FindFirstChild("Modules")
@@ -196,11 +195,11 @@ if hookName == "none" then
             local oldGetAim = handler.GetAim
             local lastHook = 0
             handler.GetAim = function(origin, ...)
-                if not genv.usa_enabled or not isShooting() or not currentAimPos then
+                if not genv.usa_enabled or not currentAimPos then
                     return oldGetAim(origin, ...)
                 end
                 local now = os.clock()
-                if now - lastHook < 0.05 then
+                if now - lastHook < 0.02 then
                     return oldGetAim(origin, ...)
                 end
                 local char = plr.Character
@@ -216,12 +215,12 @@ if hookName == "none" then
     end
 end
 
--- 3. engine
+-- 3. engine fallback
 if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecallmethod and newcclosure then
     local oldNamecall
     local lastHook = 0
     oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        if not genv.usa_enabled or not isShooting() or not currentAimPos then
+        if not genv.usa_enabled or not currentAimPos or not isShooting() then
             return oldNamecall(self, ...)
         end
         if self ~= workspace then
@@ -248,8 +247,10 @@ if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecal
             if typeof(origin) == "Vector3" and typeof(dir) == "Vector3" then
                 local nearSelf = (origin - head.Position).Magnitude < 10
                 local camCF = cam.CFrame
-                local isCamRay = (origin - camCF.Position).Magnitude < 2 and dir.Magnitude > 0 and dir.Unit:Dot(camCF.LookVector) > 0.95
-                if nearSelf and not isCamRay then
+                local nearCam = (origin - camCF.Position).Magnitude < 2
+                local isCamRay = nearCam and dir.Magnitude > 0 and dir.Unit:Dot(camCF.LookVector) > 0.95
+                local longShot = isCamRay and dir.Magnitude > 50
+                if (nearSelf and not isCamRay) or longShot then
                     lastHook = now
                     local args = {...}
                     args[2] = (currentAimPos - origin).Unit * dir.Magnitude
@@ -261,8 +262,10 @@ if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecal
             if typeof(ray) == "Ray" then
                 local nearSelf = (ray.Origin - head.Position).Magnitude < 10
                 local camCF = cam.CFrame
-                local isCamRay = (ray.Origin - camCF.Position).Magnitude < 2 and ray.Direction.Magnitude > 0 and ray.Direction.Unit:Dot(camCF.LookVector) > 0.95
-                if nearSelf and not isCamRay then
+                local nearCam = (ray.Origin - camCF.Position).Magnitude < 2
+                local isCamRay = nearCam and ray.Direction.Magnitude > 0 and ray.Direction.Unit:Dot(camCF.LookVector) > 0.95
+                local longShot = isCamRay and ray.Direction.Magnitude > 50
+                if (nearSelf and not isCamRay) or longShot then
                     lastHook = now
                     local args = {...}
                     args[1] = Ray.new(ray.Origin, currentAimPos - ray.Origin)
@@ -284,7 +287,6 @@ end
 notify("Universal Silent Aim", "Loaded! Hook: " .. hookName .. "\nSilent Aim / FOV / Triggerbot are OFF by default.", 6)
 print("[USA] loaded - hook:", hookName)
 
--- fov + tracer
 local hasDrawing = pcall(function() local x = Drawing.new("Circle"); x:Remove() end)
 local fovCircle, tracerLine
 if hasDrawing then
@@ -433,7 +435,6 @@ local function isMouseOverGui()
     return false
 end
 
--- refresh target at 50hz
 local targetAcc = 0
 RunService.RenderStepped:Connect(function(dt)
     targetAcc = targetAcc + dt
@@ -449,7 +450,6 @@ RunService.RenderStepped:Connect(function(dt)
     end
 end)
 
--- triggerbot
 local fireAcc = 0
 RunService.RenderStepped:Connect(function(dt)
     fireAcc = fireAcc + dt
@@ -482,7 +482,6 @@ RunService.RenderStepped:Connect(function(dt)
     end
 end)
 
--- draw
 local renderAcc = 0
 RunService.RenderStepped:Connect(function(dt)
     renderAcc = renderAcc + dt
