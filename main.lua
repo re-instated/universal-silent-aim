@@ -19,7 +19,6 @@ genv.usa_fov_toggle = genv.usa_fov_toggle or false
 genv.usa_wallcheck = (genv.usa_wallcheck == nil) and true or genv.usa_wallcheck
 genv.usa_trigger = genv.usa_trigger or false
 genv.usa_engine_hook = (genv.usa_engine_hook == nil) and true or genv.usa_engine_hook
-genv.usa_force_engine = genv.usa_force_engine or false
 
 local function notify(title, text, duration)
     pcall(function()
@@ -63,12 +62,15 @@ local wallParams = RaycastParams.new()
 wallParams.FilterType = Enum.RaycastFilterType.Exclude
 wallParams.IgnoreWater = true
 
--- lenient wall check: if selected part blocked, check torso/hrp before blocking
 local function isWallBlocked(targetPart, targetChar, origin)
     if not genv.usa_wallcheck then return false end
     local char = plr.Character
     if not char or not targetPart or not targetChar then return false end
-    local originPos = origin or cam.CFrame.Position
+    local originPos = origin
+    if typeof(originPos) ~= "Vector3" then
+        local h = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+        originPos = h and h.Position or cam.CFrame.Position
+    end
     wallParams.FilterDescendantsInstances = {
         char, targetChar, cam,
         workspace:FindFirstChild("WorldIgnore"),
@@ -149,7 +151,7 @@ updateTarget()
 
 local hookName = "none"
 
--- 1. kat
+-- 1. KAT
 local ok, guiObj = pcall(function() return plr.PlayerGui.GameUI end)
 if ok and guiObj then
     local cm = guiObj:FindFirstChild("ClientMaster")
@@ -182,7 +184,7 @@ if ok and guiObj then
     end
 end
 
--- 2. zhd
+-- 2. ZHD
 if hookName == "none" then
     local rs = game:GetService("ReplicatedStorage")
     local modules = rs:FindFirstChild("Modules")
@@ -205,7 +207,7 @@ if hookName == "none" then
     end
 end
 
--- 3. engine fallback
+-- 3. engine fallback: aggressive redirect of every workspace raycast while shooting
 if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecallmethod and newcclosure then
     local oldNamecall
     local lastHook = 0
@@ -227,40 +229,22 @@ if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecal
             return oldNamecall(self, ...)
         end
 
-        local force = genv.usa_force_engine
-        local char = plr.Character
-        local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
-
         if method == "Raycast" then
             local origin = select(1, ...)
             local dir = select(2, ...)
             if typeof(origin) == "Vector3" and typeof(dir) == "Vector3" and dir.Magnitude > 0 then
-                local camCF = cam.CFrame
-                local nearCam = (origin - camCF.Position).Magnitude < 3
-                local nearSelf = head and (origin - head.Position).Magnitude < 30
-                local isCamRay = nearCam and dir.Unit:Dot(camCF.LookVector) > 0.95
-                local longShot = dir.Magnitude > 15
-                if force or (nearSelf and not isCamRay) or longShot then
-                    lastHook = now
-                    local args = {...}
-                    args[2] = (currentAimPos - origin).Unit * dir.Magnitude
-                    return oldNamecall(self, unpack(args))
-                end
+                lastHook = now
+                local args = {...}
+                args[2] = (currentAimPos - origin).Unit * dir.Magnitude
+                return oldNamecall(self, unpack(args))
             end
         elseif method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" then
             local ray = select(1, ...)
             if typeof(ray) == "Ray" and ray.Direction.Magnitude > 0 then
-                local camCF = cam.CFrame
-                local nearCam = (ray.Origin - camCF.Position).Magnitude < 3
-                local nearSelf = head and (ray.Origin - head.Position).Magnitude < 30
-                local isCamRay = nearCam and ray.Direction.Unit:Dot(camCF.LookVector) > 0.95
-                local longShot = ray.Direction.Magnitude > 15
-                if force or (nearSelf and not isCamRay) or longShot then
-                    lastHook = now
-                    local args = {...}
-                    args[1] = Ray.new(ray.Origin, currentAimPos - ray.Origin)
-                    return oldNamecall(self, unpack(args))
-                end
+                lastHook = now
+                local args = {...}
+                args[1] = Ray.new(ray.Origin, currentAimPos - ray.Origin)
+                return oldNamecall(self, unpack(args))
             end
         end
         return oldNamecall(self, ...)
