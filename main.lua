@@ -207,12 +207,11 @@ if hookName == "none" then
     end
 end
 
--- 3. engine fallback: aggressive redirect of every workspace raycast while shooting
+-- 3. engine fallback: redirect every workspace raycast while silent aim on
 if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecallmethod and newcclosure then
     local oldNamecall
-    local lastHook = 0
     oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        if not genv.usa_enabled or not currentAimPos or not isShooting() then
+        if not genv.usa_enabled or not currentAimPos then
             return oldNamecall(self, ...)
         end
         if self ~= workspace then
@@ -224,27 +223,30 @@ if hookName == "none" and genv.usa_engine_hook and hookmetamethod and getnamecal
             return oldNamecall(self, ...)
         end
 
-        local now = os.clock()
-        if now - lastHook < 0.05 then
-            return oldNamecall(self, ...)
-        end
+        local camCF = cam.CFrame
 
         if method == "Raycast" then
             local origin = select(1, ...)
             local dir = select(2, ...)
             if typeof(origin) == "Vector3" and typeof(dir) == "Vector3" and dir.Magnitude > 0 then
-                lastHook = now
-                local args = {...}
-                args[2] = (currentAimPos - origin).Unit * dir.Magnitude
-                return oldNamecall(self, unpack(args))
+                local nearCam = (origin - camCF.Position).Magnitude < 2
+                local shortCamRay = nearCam and dir.Magnitude < 5 and dir.Unit:Dot(camCF.LookVector) > 0.95
+                if not shortCamRay then
+                    local args = {...}
+                    args[2] = (currentAimPos - origin).Unit * dir.Magnitude
+                    return oldNamecall(self, unpack(args))
+                end
             end
         elseif method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" then
             local ray = select(1, ...)
             if typeof(ray) == "Ray" and ray.Direction.Magnitude > 0 then
-                lastHook = now
-                local args = {...}
-                args[1] = Ray.new(ray.Origin, currentAimPos - ray.Origin)
-                return oldNamecall(self, unpack(args))
+                local nearCam = (ray.Origin - camCF.Position).Magnitude < 2
+                local shortCamRay = nearCam and ray.Direction.Magnitude < 5 and ray.Direction.Unit:Dot(camCF.LookVector) > 0.95
+                if not shortCamRay then
+                    local args = {...}
+                    args[1] = Ray.new(ray.Origin, currentAimPos - ray.Origin)
+                    return oldNamecall(self, unpack(args))
+                end
             end
         end
         return oldNamecall(self, ...)
